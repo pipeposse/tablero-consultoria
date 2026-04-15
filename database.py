@@ -338,6 +338,84 @@ def update_seguimiento(seg_id, hs_real, avance, estado, notas):
                  (hs_real, avance, estado, notas, datetime.now().isoformat(), seg_id))
 
 
+def update_seguimiento_hs_plan(seg_id, hs_plan):
+    """Update planned hours for a specific month of a specific task."""
+    with get_conn() as conn:
+        _execute(conn, "UPDATE seguimiento SET hs_plan=? WHERE id=?", (hs_plan, seg_id))
+
+
+def bulk_update_seguimiento(updates):
+    """Batch update multiple seguimiento records. updates = list of (seg_id, hs_real, avance, estado, notas)."""
+    with get_conn() as conn:
+        now = datetime.now().isoformat()
+        for seg_id, hs_real, avance, estado, notas in updates:
+            _execute(conn, """UPDATE seguimiento
+                             SET hs_real=?, avance=?, estado=?, notas=?, fecha_actualizacion=?
+                             WHERE id=?""",
+                     (hs_real, avance, estado, notas, now, seg_id))
+
+
+def get_seguimiento_by_tarea(tarea_id, anio=2026):
+    """Get all 12 months of seguimiento for a specific task."""
+    with get_conn() as conn:
+        return _fetchall(conn, """
+            SELECT seg.*, t.actividad, e.nombre as empresa, o.nombre as objetivo, o.numero as obj_num
+            FROM seguimiento seg
+            JOIN tareas t ON seg.tarea_id = t.id
+            JOIN empresas e ON t.empresa_id = e.id
+            JOIN objetivos o ON t.objetivo_id = o.id
+            WHERE seg.tarea_id = ? AND seg.anio = ?
+            ORDER BY seg.mes
+        """, (tarea_id, anio))
+
+
+def get_tareas_resumen(anio=2026):
+    """Get all tasks with aggregated progress."""
+    with get_conn() as conn:
+        return _fetchall(conn, """
+            SELECT t.id as tarea_id, t.actividad, t.estado_base, t.hs_plan_mes, t.responsable, t.dependencias, t.notas,
+                   e.nombre as empresa, o.nombre as objetivo, o.numero as obj_num, s.nombre as seccion, s.orden,
+                   SUM(seg.hs_plan) as total_hs_plan, SUM(seg.hs_real) as total_hs_real,
+                   ROUND(AVG(CASE WHEN seg.hs_real > 0 OR seg.avance > 0 THEN seg.avance ELSE NULL END), 0) as avg_avance,
+                   SUM(CASE WHEN seg.estado = 'completado' THEN 1 ELSE 0 END) as meses_completados,
+                   SUM(CASE WHEN seg.estado = 'bloqueado' THEN 1 ELSE 0 END) as meses_bloqueados
+            FROM tareas t
+            JOIN empresas e ON t.empresa_id = e.id
+            JOIN objetivos o ON t.objetivo_id = o.id
+            JOIN secciones s ON o.seccion_id = s.id
+            LEFT JOIN seguimiento seg ON seg.tarea_id = t.id AND seg.anio = ?
+            GROUP BY t.id, t.actividad, t.estado_base, t.hs_plan_mes, t.responsable, t.dependencias, t.notas,
+                     e.nombre, o.nombre, o.numero, s.nombre, s.orden
+            ORDER BY s.orden, o.numero, e.nombre
+        """, (anio,))
+
+
+def get_responsables():
+    """Get distinct responsables."""
+    with get_conn() as conn:
+        rows = _fetchall(conn, "SELECT DISTINCT responsable FROM tareas WHERE responsable != '' ORDER BY responsable")
+        return [r['responsable'] for r in rows]
+
+
+def export_seguimiento_mensual(anio, mes):
+    """Export data for CSV/Excel download."""
+    with get_conn() as conn:
+        return _fetchall(conn, """
+            SELECT e.nombre as "Empresa", s.nombre as "Sección", o.numero as "Obj #", o.nombre as "Objetivo",
+                   t.actividad as "Actividad", t.responsable as "Responsable", t.dependencias as "Dependencias",
+                   t.estado_base as "Estado Base",
+                   seg.hs_plan as "Hs Plan", seg.hs_real as "Hs Real", seg.avance as "Avance %",
+                   seg.estado as "Estado", seg.notas as "Notas"
+            FROM seguimiento seg
+            JOIN tareas t ON seg.tarea_id = t.id
+            JOIN objetivos o ON t.objetivo_id = o.id
+            JOIN secciones s ON o.seccion_id = s.id
+            JOIN empresas e ON t.empresa_id = e.id
+            WHERE seg.anio = ? AND seg.mes = ?
+            ORDER BY s.orden, o.numero, e.nombre
+        """, (anio, mes))
+
+
 def get_resumen_anual(anio):
     with get_conn() as conn:
         return _fetchall(conn, """
@@ -436,6 +514,9 @@ def update_tarea(tarea_id, actividad, estado_base, hs_plan_mes, dependencias, no
         _execute(conn, """UPDATE tareas SET actividad=?, estado_base=?, hs_plan_mes=?, dependencias=?, notas=?, responsable=?
                          WHERE id=?""",
                  (actividad, estado_base, hs_plan_mes, dependencias, notas, responsable, tarea_id))
+        # Also update all months of seguimiento for this tarea
+        _execute(conn, """UPDATE seguimiento SET hs_plan=? WHERE tarea_id=?""",
+                 (hs_plan_mes, tarea_id))
 
 
 def delete_tarea(tarea_id):
