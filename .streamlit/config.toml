@@ -1,0 +1,14 @@
+[server]
+headless = true
+port = 8080
+address = "0.0.0.0"
+
+[theme]
+primaryColor = "#1a5276"
+backgroundColor = "#f8f9fa"
+secondaryBackgroundColor = "#ebf5fb"
+textColor = "#2c3e50"
+font = "sans serif"
+
+[browser]
+gatherUsageStats = false
