@@ -12,7 +12,10 @@ from database import (
     get_horas_por_empresa, get_horas_por_seccion,
     get_all_empresas, get_all_objetivos, get_tareas_by_objetivo,
     add_tarea, update_tarea, delete_tarea,
-    get_config, update_config
+    get_config, update_config,
+    rename_empresa, add_empresa, delete_empresa,
+    get_all_secciones, rename_seccion, update_seccion_orden, add_seccion, delete_seccion,
+    update_objetivo, add_objetivo, delete_objetivo
 )
 from auth import check_auth, get_current_user, logout
 
@@ -393,23 +396,170 @@ elif page == "📈 Análisis Anual":
 elif page == "⚙️ Configuración":
     st.title("Configuración")
 
-    with st.form("config_form"):
-        new_fee = st.number_input("Fee mensual (USD)", value=fee, step=100.0)
-        new_cap = st.number_input("Capacidad contratada (hs/mes)", value=capacidad, step=1.0)
-        if st.form_submit_button("Guardar configuración"):
-            update_config('fee_mensual', new_fee)
-            update_config('capacidad_hs', new_cap)
-            st.success("Configuración guardada")
-            st.rerun()
+    tab_general, tab_empresas, tab_secciones, tab_objetivos = st.tabs([
+        "💰 General", "🏢 Empresas", "📂 Secciones", "🎯 Objetivos"
+    ])
 
-    st.divider()
-    st.subheader("Empresas")
-    empresas = get_all_empresas()
-    for e in empresas:
-        st.text(f"• {e['nombre']}")
+    # ---- General ----
+    with tab_general:
+        with st.form("config_form"):
+            new_fee = st.number_input("Fee mensual (USD)", value=fee, step=100.0)
+            new_cap = st.number_input("Capacidad contratada (hs/mes)", value=capacidad, step=1.0)
+            if st.form_submit_button("💾 Guardar configuración"):
+                update_config('fee_mensual', new_fee)
+                update_config('capacidad_hs', new_cap)
+                st.success("Configuración guardada")
+                st.rerun()
 
-    st.divider()
-    st.subheader("Objetivos")
-    objetivos = get_all_objetivos()
-    for o in objetivos:
-        st.text(f"Obj {o['numero']}: {o['nombre']} ({o['seccion']})")
+    # ---- Empresas ----
+    with tab_empresas:
+        st.subheader("Empresas")
+        empresas = get_all_empresas()
+
+        for e in empresas:
+            col_name, col_save, col_del = st.columns([4, 1, 1])
+            with col_name:
+                nuevo_nombre = st.text_input(
+                    "Nombre", value=e['nombre'],
+                    key=f"emp_name_{e['id']}", label_visibility="collapsed"
+                )
+            with col_save:
+                if st.button("💾", key=f"emp_save_{e['id']}", help="Guardar nombre"):
+                    if nuevo_nombre and nuevo_nombre != e['nombre']:
+                        rename_empresa(e['id'], nuevo_nombre)
+                        st.success(f"Renombrado a '{nuevo_nombre}'")
+                        st.rerun()
+            with col_del:
+                if st.button("🗑️", key=f"emp_del_{e['id']}", help="Eliminar empresa"):
+                    st.session_state[f"confirm_del_emp_{e['id']}"] = True
+
+            if st.session_state.get(f"confirm_del_emp_{e['id']}", False):
+                st.warning(f"⚠️ Esto eliminará '{e['nombre']}' y TODAS sus tareas y seguimiento.")
+                c1, c2 = st.columns(2)
+                with c1:
+                    if st.button("✅ Sí, eliminar", key=f"emp_confirm_{e['id']}"):
+                        delete_empresa(e['id'])
+                        del st.session_state[f"confirm_del_emp_{e['id']}"]
+                        st.rerun()
+                with c2:
+                    if st.button("❌ Cancelar", key=f"emp_cancel_{e['id']}"):
+                        del st.session_state[f"confirm_del_emp_{e['id']}"]
+                        st.rerun()
+
+        st.divider()
+        with st.form("add_empresa"):
+            new_emp = st.text_input("Nueva empresa")
+            if st.form_submit_button("➕ Agregar empresa"):
+                if new_emp:
+                    try:
+                        add_empresa(new_emp)
+                        st.success(f"Empresa '{new_emp}' agregada")
+                        st.rerun()
+                    except Exception as ex:
+                        st.error(f"Error: {ex}")
+
+    # ---- Secciones ----
+    with tab_secciones:
+        st.subheader("Secciones")
+        secciones = get_all_secciones()
+
+        for s in secciones:
+            col_name, col_ord, col_save, col_del = st.columns([3, 1, 1, 1])
+            with col_name:
+                nuevo_sec = st.text_input(
+                    "Nombre", value=s['nombre'],
+                    key=f"sec_name_{s['id']}", label_visibility="collapsed"
+                )
+            with col_ord:
+                nuevo_ord = st.number_input(
+                    "Orden", value=int(s['orden']),
+                    key=f"sec_ord_{s['id']}", label_visibility="collapsed", step=1
+                )
+            with col_save:
+                if st.button("💾", key=f"sec_save_{s['id']}", help="Guardar"):
+                    changed = False
+                    if nuevo_sec != s['nombre']:
+                        rename_seccion(s['id'], nuevo_sec)
+                        changed = True
+                    if nuevo_ord != s['orden']:
+                        update_seccion_orden(s['id'], nuevo_ord)
+                        changed = True
+                    if changed:
+                        st.success("Sección actualizada")
+                        st.rerun()
+            with col_del:
+                if st.button("🗑️", key=f"sec_del_{s['id']}", help="Eliminar"):
+                    try:
+                        delete_seccion(s['id'])
+                        st.rerun()
+                    except ValueError as ex:
+                        st.error(str(ex))
+
+        st.divider()
+        with st.form("add_seccion"):
+            c1, c2 = st.columns([3, 1])
+            with c1:
+                new_sec_name = st.text_input("Nueva sección")
+            with c2:
+                new_sec_ord = st.number_input("Orden", value=0, step=1)
+            if st.form_submit_button("➕ Agregar sección"):
+                if new_sec_name:
+                    try:
+                        add_seccion(new_sec_name, new_sec_ord)
+                        st.success(f"Sección '{new_sec_name}' agregada")
+                        st.rerun()
+                    except Exception as ex:
+                        st.error(f"Error: {ex}")
+
+    # ---- Objetivos ----
+    with tab_objetivos:
+        st.subheader("Objetivos")
+        objetivos = get_all_objetivos()
+        secciones = get_all_secciones()
+        sec_names = [s['nombre'] for s in secciones]
+        sec_ids = [s['id'] for s in secciones]
+
+        for o in objetivos:
+            with st.expander(f"Obj {o['numero']}: {o['nombre']} ({o['seccion']})"):
+                with st.form(f"edit_obj_{o['id']}"):
+                    obj_nombre = st.text_input("Nombre", value=o['nombre'])
+                    obj_desc = st.text_area("Descripción", value=o.get('descripcion', '') or '')
+                    current_sec_idx = sec_ids.index(o['seccion_id']) if o['seccion_id'] in sec_ids else 0
+                    obj_seccion = st.selectbox(
+                        "Sección", options=sec_ids,
+                        format_func=lambda x: next(s['nombre'] for s in secciones if s['id'] == x),
+                        index=current_sec_idx
+                    )
+
+                    c_save, c_del = st.columns(2)
+                    with c_save:
+                        if st.form_submit_button("💾 Guardar"):
+                            update_objetivo(o['id'], obj_nombre, obj_desc, obj_seccion)
+                            st.success("Objetivo actualizado")
+                            st.rerun()
+                    with c_del:
+                        if st.form_submit_button("🗑️ Eliminar objetivo", type="secondary"):
+                            delete_objetivo(o['id'])
+                            st.warning("Objetivo eliminado")
+                            st.rerun()
+
+        st.divider()
+        st.subheader("Nuevo Objetivo")
+        with st.form("add_objetivo"):
+            # Suggest next number
+            max_num = max([o['numero'] for o in objetivos]) if objetivos else 0
+            new_obj_num = st.number_input("Número", value=max_num + 1, step=1)
+            new_obj_name = st.text_input("Nombre del objetivo")
+            new_obj_desc = st.text_area("Descripción")
+            new_obj_sec = st.selectbox(
+                "Sección", options=sec_ids,
+                format_func=lambda x: next(s['nombre'] for s in secciones if s['id'] == x)
+            )
+            if st.form_submit_button("➕ Agregar objetivo"):
+                if new_obj_name:
+                    try:
+                        add_objetivo(new_obj_num, new_obj_name, new_obj_desc, new_obj_sec)
+                        st.success(f"Objetivo '{new_obj_name}' agregado")
+                        st.rerun()
+                    except Exception as ex:
+                        st.error(f"Error: {ex}")

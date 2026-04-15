@@ -457,3 +457,86 @@ def update_config(key, value):
                      (key, str(value)))
         else:
             _execute(conn, "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)", (key, str(value)))
+
+
+# ---- CRUD Empresas ----
+
+def rename_empresa(empresa_id, nuevo_nombre):
+    with get_conn() as conn:
+        _execute(conn, "UPDATE empresas SET nombre=? WHERE id=?", (nuevo_nombre, empresa_id))
+
+
+def add_empresa(nombre):
+    with get_conn() as conn:
+        _execute(conn, "INSERT INTO empresas (nombre) VALUES (?)", (nombre,))
+        row = _fetchone(conn, "SELECT id FROM empresas WHERE nombre=?", (nombre,))
+        return row['id'] if row else None
+
+
+def delete_empresa(empresa_id):
+    """Delete empresa and cascade to tareas and seguimiento."""
+    with get_conn() as conn:
+        tareas = _fetchall(conn, "SELECT id FROM tareas WHERE empresa_id=?", (empresa_id,))
+        for t in tareas:
+            _execute(conn, "DELETE FROM seguimiento WHERE tarea_id=?", (t['id'],))
+        _execute(conn, "DELETE FROM tareas WHERE empresa_id=?", (empresa_id,))
+        _execute(conn, "DELETE FROM empresas WHERE id=?", (empresa_id,))
+
+
+# ---- CRUD Secciones ----
+
+def get_all_secciones():
+    with get_conn() as conn:
+        return _fetchall(conn, "SELECT * FROM secciones ORDER BY orden, id")
+
+
+def rename_seccion(seccion_id, nuevo_nombre):
+    with get_conn() as conn:
+        _execute(conn, "UPDATE secciones SET nombre=? WHERE id=?", (nuevo_nombre, seccion_id))
+
+
+def update_seccion_orden(seccion_id, orden):
+    with get_conn() as conn:
+        _execute(conn, "UPDATE secciones SET orden=? WHERE id=?", (orden, seccion_id))
+
+
+def add_seccion(nombre, orden=0):
+    with get_conn() as conn:
+        _execute(conn, "INSERT INTO secciones (nombre, orden) VALUES (?, ?)", (nombre, orden))
+        row = _fetchone(conn, "SELECT id FROM secciones WHERE nombre=?", (nombre,))
+        return row['id'] if row else None
+
+
+def delete_seccion(seccion_id):
+    """Delete seccion. Fails if objetivos reference it."""
+    with get_conn() as conn:
+        count = _fetchone(conn, "SELECT COUNT(*) as cnt FROM objetivos WHERE seccion_id=?", (seccion_id,))
+        if count and count['cnt'] > 0:
+            raise ValueError(f"No se puede eliminar: hay {count['cnt']} objetivos asociados")
+        _execute(conn, "DELETE FROM secciones WHERE id=?", (seccion_id,))
+
+
+# ---- CRUD Objetivos ----
+
+def update_objetivo(obj_id, nombre, descripcion, seccion_id):
+    with get_conn() as conn:
+        _execute(conn, "UPDATE objetivos SET nombre=?, descripcion=?, seccion_id=? WHERE id=?",
+                 (nombre, descripcion, seccion_id, obj_id))
+
+
+def add_objetivo(numero, nombre, descripcion, seccion_id):
+    with get_conn() as conn:
+        _execute(conn, "INSERT INTO objetivos (numero, nombre, descripcion, seccion_id) VALUES (?, ?, ?, ?)",
+                 (numero, nombre, descripcion, seccion_id))
+        row = _fetchone(conn, "SELECT id FROM objetivos WHERE numero=?", (numero,))
+        return row['id'] if row else None
+
+
+def delete_objetivo(obj_id):
+    """Delete objetivo and cascade."""
+    with get_conn() as conn:
+        tareas = _fetchall(conn, "SELECT id FROM tareas WHERE objetivo_id=?", (obj_id,))
+        for t in tareas:
+            _execute(conn, "DELETE FROM seguimiento WHERE tarea_id=?", (t['id'],))
+        _execute(conn, "DELETE FROM tareas WHERE objetivo_id=?", (obj_id,))
+        _execute(conn, "DELETE FROM objetivos WHERE id=?", (obj_id,))
